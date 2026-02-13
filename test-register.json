@@ -1,0 +1,7 @@
+{
+    "name": "TestUser2",
+    "email": "test2@test.com",
+    "password": "pass123456",
+    "phone": "9876543211",
+    "role": "CUSTOMER"
+}

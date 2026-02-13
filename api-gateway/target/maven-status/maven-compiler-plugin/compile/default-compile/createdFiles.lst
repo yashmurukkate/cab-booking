@@ -1,0 +1,5 @@
+com\cabbooking\gateway\ApiGatewayApplication.class
+com\cabbooking\gateway\util\JwtUtil.class
+com\cabbooking\gateway\config\GatewayConfig.class
+com\cabbooking\gateway\filter\JwtAuthFilter$Config.class
+com\cabbooking\gateway\filter\JwtAuthFilter.class

@@ -1,0 +1,1 @@
+{"token":"eyJhbGciOiJIUzUxMiJ9.eyJyb2xlIjoiUk9MRV9DVVNUT01FUiIsInVzZXJJZCI6Miwic3ViIjoiY3VzdDFAdGVzdC5jb20iLCJpYXQiOjE3NzA5MTg0MzQsImV4cCI6MTc3MTAwNDgzNH0.4aZBjeIqsGE1KohrlaSfsHaLE592-NzGNwwGz67XOWaW1HPG0kbHPZGtizfkTn3_yTz9g3h1fdP1QWi55p1ZkQ","email":"cust1@test.com","name":"Customer1","role":"ROLE_CUSTOMER","userId":2,"message":"User registered successfully"}
