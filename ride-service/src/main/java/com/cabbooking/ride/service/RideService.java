@@ -28,6 +28,11 @@ public class RideService {
 
     private static final Logger log = LoggerFactory.getLogger(RideService.class);
 
+    @jakarta.annotation.PostConstruct
+    public void init() {
+        log.info("RideService BEAN CREATED!");
+    }
+
     private final RideRepository rideRepository;
     private final RideEventProducer rideEventProducer;
     private final RestTemplate restTemplate;
@@ -41,7 +46,7 @@ public class RideService {
 
         // 1. Validate One Ride Policy
         if (rideRepository.existsByUserIdAndStatusIn(request.getUserId(), 
-                java.util.List.of(RideStatus.REQUESTED, RideStatus.DRIVER_ASSIGNED, RideStatus.IN_PROGRESS))) {
+                java.util.List.of(RideStatus.REQUESTED, RideStatus.DRIVER_ASSIGNED, RideStatus.IN_PROGRESS, RideStatus.PAYMENT_PENDING))) {
             throw new InvalidRideStateException("You already have an active ride. Please complete or cancel it before booking a new one.");
         }
 
@@ -111,6 +116,8 @@ public class RideService {
         } catch (Exception e) {
             log.warn("Failed to update driver status: {}", e.getMessage());
         }
+        
+        sendNotification(ride.getUserId(), ride.getId(), "DRIVER_ASSIGNED", "Driver " + selected.get("name") + " has been assigned to your ride.");
     }
 
     public RideResponse startRideWithOtp(Long rideId, String otp) {
@@ -128,6 +135,8 @@ public class RideService {
         ride.setStartTime(LocalDateTime.now());
         ride = rideRepository.save(ride);
         log.info("Ride {} started with OTP verification", rideId);
+        
+        sendNotification(ride.getUserId(), rideId, "RIDE_STARTED", "Your ride has started. Enjoy your journey!");
 
         return mapToResponse(ride);
     }
@@ -135,36 +144,76 @@ public class RideService {
 
 
     public RideResponse completeRide(Long rideId) {
-        Ride ride = findRideById(rideId);
-
-        if (ride.getStatus() != RideStatus.IN_PROGRESS && ride.getStatus() != RideStatus.DRIVER_ASSIGNED) {
-            throw new InvalidRideStateException("Ride must be in progress to complete");
-        }
-
-        ride.setStatus(RideStatus.COMPLETED);
-        ride.setEndTime(LocalDateTime.now());
-        if (ride.getStartTime() == null) ride.setStartTime(ride.getCreatedAt());
-        ride = rideRepository.save(ride);
-        log.info("Ride {} completed", rideId);
-
-        // Free the driver
-        if (ride.getDriverId() != null) {
-            try {
-                restTemplate.put("http://driver-service/api/drivers/{id}/status?status=ACTIVE", null, ride.getDriverId());
-                restTemplate.put("http://driver-service/api/drivers/{id}/toggle-availability", null, ride.getDriverId());
-            } catch (Exception e) {
-                log.warn("Failed to free driver: {}", e.getMessage());
-            }
-        }
-
+        log.info("Request to complete ride: {}", rideId);
         try {
-            RideEvent event = buildRideEvent(ride, "RIDE_COMPLETED");
-            rideEventProducer.publishRideCompleted(event);
-        } catch (Exception e) {
-            log.warn("Kafka publish failed: {}", e.getMessage());
-        }
+            Ride ride = findRideById(rideId);
 
-        return mapToResponse(ride);
+            if (ride.getStatus() != RideStatus.IN_PROGRESS && ride.getStatus() != RideStatus.DRIVER_ASSIGNED) {
+                if (ride.getStatus() == RideStatus.PAYMENT_PENDING || ride.getStatus() == RideStatus.COMPLETED) {
+                    return mapToResponse(ride);
+                }
+                throw new InvalidRideStateException("Ride must be in progress to complete");
+            }
+
+            // 1. Update State (Critical)
+            ride.setStatus(RideStatus.PAYMENT_PENDING);
+            ride.setEndTime(LocalDateTime.now());
+            if (ride.getStartTime() == null) ride.setStartTime(ride.getCreatedAt());
+            ride = rideRepository.save(ride);
+            log.info("Ride {} state updated to PAYMENT_PENDING", rideId);
+
+            // 2. Free Driver (Non-Critical)
+            if (ride.getDriverId() != null) {
+                try {
+                    restTemplate.put("http://driver-service/api/drivers/{id}/status?status=ACTIVE", null, ride.getDriverId());
+                    restTemplate.put("http://driver-service/api/drivers/{id}/toggle-availability", null, ride.getDriverId());
+                } catch (Exception e) {
+                    log.warn("Failed to free driver (non-fatal): {}", e.getMessage());
+                }
+            }
+
+            // 3. Notify Billing & Events (Non-Critical)
+            try {
+                RideEvent event = buildRideEvent(ride, "RIDE_COMPLETED");
+                
+                // Kafka (Best Effort)
+                try {
+                    if (rideEventProducer != null) {
+                         rideEventProducer.publishRideCompleted(event);
+                    }
+                } catch (Exception e) {
+                    log.warn("Kafka publish failed: {}", e.getMessage());
+                }
+                
+                // REST Fallback (Best Effort)
+                try {
+                    restTemplate.postForEntity("http://billing-service/api/billing/create", event, Void.class);
+                    log.info("Billing Service notified via REST");
+                } catch (Exception ex) {
+                    log.warn("Billing Service REST call failed: {}", ex.getMessage());
+                }
+
+            } catch (Exception e) {
+                log.warn("Event processing failed: {}", e.getMessage());
+            }
+            
+            return mapToResponse(ride);
+        } catch (Exception e) {
+             log.error("Error completing ride " + rideId, e);
+             throw new RuntimeException("Failed to complete ride: " + e.getMessage());
+        }
+    }
+
+    public void finalizeRide(Long rideId) {
+        Ride ride = findRideById(rideId);
+        if (ride.getStatus() == RideStatus.PAYMENT_PENDING) {
+            ride.setStatus(RideStatus.COMPLETED);
+            rideRepository.save(ride);
+            ride.setStatus(RideStatus.COMPLETED);
+            rideRepository.save(ride);
+            log.info("Ride {} payment confirmed, marked as COMPLETED", rideId);
+            sendNotification(ride.getUserId(), rideId, "RIDE_COMPLETED", "Payment received. Ride completed. Thank you!");
+        }
     }
 
     public RideResponse cancelRide(Long rideId) {
@@ -221,7 +270,7 @@ public class RideService {
                 .orElseThrow(() -> new ResourceNotFoundException("Ride not found with id: " + rideId));
     }
 
-    private String getDriverName(Long driverId) {
+    private Map<String, Object> getDriverDetails(Long driverId) {
         if (driverId == null) return null;
         try {
             ResponseEntity<Map<String, Object>> res = restTemplate.exchange(
@@ -229,8 +278,7 @@ public class RideService {
                     HttpMethod.GET, null,
                     new ParameterizedTypeReference<Map<String, Object>>() {}, driverId
             );
-            Map<String, Object> body = res.getBody();
-            return body != null ? (String) body.get("name") : null;
+            return res.getBody();
         } catch (Exception e) {
             return null;
         }
@@ -243,13 +291,30 @@ public class RideService {
                 .status(ride.getStatus().name()).distance(ride.getDistance()).fare(ride.getFare())
                 .eventType(eventType).timestamp(LocalDateTime.now()).build();
     }
+    
+    private void sendNotification(Long userId, Long rideId, String type, String message) {
+        try {
+            Map<String, Object> req = new HashMap<>();
+            req.put("userId", userId);
+            req.put("rideId", rideId);
+            req.put("type", type);
+            req.put("message", message);
+            restTemplate.postForLocation("http://notification-service/api/notifications/send", req);
+        } catch (Exception e) {
+            log.warn("Failed to send notification: {}", e.getMessage());
+        }
+    }
 
     private RideResponse mapToResponse(Ride ride) {
+        Map<String, Object> driverDetails = getDriverDetails(ride.getDriverId());
         return RideResponse.builder()
                 .id(ride.getId()).userId(ride.getUserId()).driverId(ride.getDriverId())
                 .pickupLocation(ride.getPickupLocation()).dropLocation(ride.getDropLocation())
                 .status(ride.getStatus().name()).distance(ride.getDistance()).fare(ride.getFare())
-                .otp(ride.getOtp()).driverName(getDriverName(ride.getDriverId()))
+                .otp(ride.getOtp())
+                .driverName(driverDetails != null ? (String) driverDetails.get("name") : null)
+                .driverPhone(driverDetails != null ? (String) driverDetails.get("phone") : null)
+                .vehicleNumber(driverDetails != null ? (String) driverDetails.get("vehicleNumber") : null)
                 .startTime(ride.getStartTime()).endTime(ride.getEndTime()).createdAt(ride.getCreatedAt())
                 .build();
     }

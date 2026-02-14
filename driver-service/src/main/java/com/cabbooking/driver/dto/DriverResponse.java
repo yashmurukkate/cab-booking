@@ -21,4 +21,5 @@ public class DriverResponse {
     private String status;
     private Double currentLatitude;
     private Double currentLongitude;
+    private String vehicleType;
 }

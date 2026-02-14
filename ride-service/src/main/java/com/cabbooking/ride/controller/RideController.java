@@ -21,6 +21,16 @@ public class RideController {
     private static final Logger log = LoggerFactory.getLogger(RideController.class);
 
     private final RideService rideService;
+    
+    @jakarta.annotation.PostConstruct
+    public void init() {
+        log.info("RideController BEAN CREATED!");
+    }
+    
+    @GetMapping("/test")
+    public String test() {
+        return "OK";
+    }
 
     @PostMapping
     public ResponseEntity<RideResponse> createRide(@Valid @RequestBody RideRequest request) {
@@ -38,7 +48,19 @@ public class RideController {
 
     @PutMapping("/{id}/complete")
     public ResponseEntity<RideResponse> completeRide(@PathVariable Long id) {
-        return ResponseEntity.ok(rideService.completeRide(id));
+        log.info("CONTROLLER: Received complete request for ride {}", id);
+        try {
+            return ResponseEntity.ok(rideService.completeRide(id));
+        } catch (Throwable e) {
+            log.error("CONTROLLER: Error completing ride {}", id, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @PutMapping("/{id}/payment-confirmed")
+    public ResponseEntity<Void> confirmPayment(@PathVariable Long id) {
+        rideService.finalizeRide(id);
+        return ResponseEntity.ok().build();
     }
 
     @PutMapping("/{id}/cancel")

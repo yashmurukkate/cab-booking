@@ -23,6 +23,8 @@ public class RideResponse {
     private Double fare;
     private String otp;
     private String driverName;
+    private String driverPhone;
+    private String vehicleNumber;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
     private LocalDateTime createdAt;

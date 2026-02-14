@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import com.cabbooking.billing.dto.RideEvent;
 import java.util.List;
 
 @RestController
@@ -14,6 +15,12 @@ import java.util.List;
 public class BillingController {
 
     private final BillingService billingService;
+
+    @PostMapping("/create")
+    public ResponseEntity<Void> createBill(@RequestBody RideEvent rideEvent) {
+        billingService.calculateAndSaveBill(rideEvent);
+        return ResponseEntity.ok().build();
+    }
 
     @GetMapping("/ride/{rideId}")
     public ResponseEntity<BillResponse> getBillByRideId(@PathVariable Long rideId) {

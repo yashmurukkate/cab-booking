@@ -16,7 +16,7 @@ public class RideEventConsumer {
 
     private final BillingService billingService;
 
-    @KafkaListener(topics = "ride-completed", groupId = "billing-service-group")
+    // @KafkaListener(topics = "ride-completed", groupId = "billing-service-group")
     public void handleRideCompleted(RideEvent event) {
         log.info("Received ride-completed event for ride: {}", event.getRideId());
         billingService.calculateAndSaveBill(event);

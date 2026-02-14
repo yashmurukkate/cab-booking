@@ -15,6 +15,12 @@ public class NotificationController {
 
     private final NotificationService notificationService;
 
+    @PostMapping("/send")
+    public ResponseEntity<Void> sendNotification(@RequestBody com.cabbooking.notification.dto.NotificationRequest request) {
+        notificationService.createNotification(request.getUserId(), request.getRideId(), request.getType(), request.getMessage());
+        return ResponseEntity.ok().build();
+    }
+
     @GetMapping("/user/{userId}")
     public ResponseEntity<List<NotificationResponse>> getNotifications(@PathVariable Long userId) {
         return ResponseEntity.ok(notificationService.getNotificationsByUserId(userId));

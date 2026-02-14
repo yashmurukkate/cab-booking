@@ -23,7 +23,9 @@ public class BillingService {
     private static final Logger log = LoggerFactory.getLogger(BillingService.class);
 
     private final BillRepository billRepository;
-    private final KafkaTemplate<String, BillingEvent> kafkaTemplate;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private KafkaTemplate<String, BillingEvent> kafkaTemplate;
+    private final org.springframework.web.client.RestTemplate restTemplate;
 
     @Value("${billing.base-fare}")
     private Double baseFare;
@@ -77,7 +79,21 @@ public class BillingService {
                 .timestamp(LocalDateTime.now())
                 .build();
 
-        kafkaTemplate.send("billing-events", String.valueOf(bill.getRideId()), billingEvent);
+        if (kafkaTemplate != null) {
+            kafkaTemplate.send("billing-events", String.valueOf(bill.getRideId()), billingEvent);
+        }
+        
+        // Notification Fallback
+        try {
+            java.util.Map<String, Object> req = new java.util.HashMap<>();
+            req.put("userId", bill.getUserId());
+            req.put("rideId", bill.getRideId());
+            req.put("type", "BILL_GENERATED");
+            req.put("message", "Your ride is completed. Total Fare: ₹" + bill.getTotalFare());
+            restTemplate.postForLocation("http://notification-service/api/notifications/send", req);
+        } catch (Exception e) {
+            log.warn("Failed to send notification: {}", e.getMessage());
+        }
     }
 
     public BillResponse getBillByRideId(Long rideId) {
@@ -121,7 +137,21 @@ public class BillingService {
                 .timestamp(LocalDateTime.now())
                 .build();
 
-        kafkaTemplate.send("billing-events", String.valueOf(bill.getRideId()), billingEvent);
+        if (kafkaTemplate != null) {
+            try {
+                kafkaTemplate.send("billing-events", String.valueOf(bill.getRideId()), billingEvent);
+            } catch (Exception e) {
+                log.warn("Kafka publish failed: {}", e.getMessage());
+            }
+        }
+
+        // Fallback to REST
+        try {
+            restTemplate.put("http://ride-service/api/rides/{id}/payment-confirmed", null, bill.getRideId());
+            log.info("Called Ride Service via REST for payment confirmation: {}", bill.getRideId());
+        } catch (Exception e) {
+             log.warn("Failed to call Ride Service via REST: {}", e.getMessage());
+        }
 
         return mapToResponse(bill);
     }

@@ -1,9 +1,11 @@
 package com.cabbooking.ride.kafka;
 
 import com.cabbooking.ride.dto.RideEvent;
+import com.cabbooking.ride.dto.BillingEvent;
 import com.cabbooking.ride.entity.Ride;
 import com.cabbooking.ride.entity.RideStatus;
 import com.cabbooking.ride.repository.RideRepository;
+import com.cabbooking.ride.service.RideService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,6 +19,7 @@ public class RideEventConsumer {
     private static final Logger log = LoggerFactory.getLogger(RideEventConsumer.class);
 
     private final RideRepository rideRepository;
+    private final RideService rideService;
 
     @KafkaListener(topics = "driver-assigned", groupId = "ride-service-group")
     public void handleDriverAssigned(RideEvent event) {
@@ -28,5 +31,14 @@ public class RideEventConsumer {
             rideRepository.save(ride);
             log.info("Ride {} updated with driver {}", ride.getId(), event.getDriverId());
         });
+    }
+
+    @KafkaListener(topics = "billing-events", groupId = "ride-service-group")
+    public void handleBillingEvent(BillingEvent event) {
+        log.info("Received billing event: type={}, rideId={}", event.getEventType(), event.getRideId());
+        
+        if ("BILL_PAID".equals(event.getEventType())) {
+             rideService.finalizeRide(event.getRideId());
+        }
     }
 }

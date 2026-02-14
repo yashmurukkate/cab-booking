@@ -77,7 +77,8 @@ export default function DriverDashboard() {
     const completeRide = async (id) => {
         try {
             await rideAPI.complete(id);
-            toast.success('✅ Ride completed! Payment received.');
+            await rideAPI.complete(id);
+            toast.success('✅ Ride completed! Waiting for payment.');
             loadData();
         } catch (e) { toast.error('Failed to complete ride'); }
     };
@@ -145,6 +146,24 @@ export default function DriverDashboard() {
                                 <button onClick={() => completeRide(ride.id)} className="btn-primary flex items-center gap-2">
                                     <CheckCircle className="w-4 h-4" /> Complete Ride
                                 </button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {/* Payment Pending Rides */}
+            {rides.filter(r => r.status === 'PAYMENT_PENDING').length > 0 && (
+                <div className="mb-8 animate-slide-up">
+                    <h2 className="text-lg font-semibold text-white mb-3">⏳ Waiting for Payment</h2>
+                    {rides.filter(r => r.status === 'PAYMENT_PENDING').map(ride => (
+                        <div key={ride.id} className="glass-card p-5 border-l-4 border-l-amber-500">
+                            <div className="flex items-center gap-3">
+                                <Clock className="w-6 h-6 text-amber-400 animate-pulse" />
+                                <div>
+                                    <p className="font-semibold text-white text-lg">Payment Pending</p>
+                                    <p className="text-sm text-dark-400">Waiting for user to pay ₹{ride.fare}...</p>
+                                </div>
                             </div>
                         </div>
                     ))}
